@@ -108,7 +108,12 @@ You can change settings at runtime with Pipecat's `TTSUpdateSettingsFrame` / `ST
 
 Copy `env.example` to `.env` and fill it in.
 
-**Foundational example:** a minimal bot on Pipecat's development runner:
+**Foundational example:** an ASR-only microphone pipeline on Pipecat's development runner. Set
+`FONADALABS_API_KEY`, connect at the URL below, and speak. Final transcripts and service errors
+appear in the terminal. Microphone audio flows continuously into Pipecat, but FonadaLabs Kapture v3
+transcribes each completed VAD segment by HTTP upload. It does not provide interim transcripts;
+the example shows where `InterimTranscriptionFrame` would be handled if a streaming STT service
+were substituted.
 
 ```bash
 python examples/foundational.py

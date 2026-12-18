@@ -1,10 +1,14 @@
-"""Minimal voice bot: FonadaLabs STT → Gemini → FonadaLabs TTS.
+"""FonadaLabs ASR in a Pipecat microphone pipeline.
 
-Run with Pipecat's development runner, then open http://localhost:7860:
+Set FONADALABS_API_KEY in your environment or .env, then run:
 
     python examples/foundational.py
 
-Needs FONADALABS_API_KEY, FONADALABS_VOICE_ID and GOOGLE_API_KEY (see env.example).
+Open http://localhost:7860, connect the microphone, and speak. Pipecat streams
+microphone audio into the pipeline; Silero VAD delimits utterances. FonadaLabs
+uploads each completed utterance and returns a final transcript. The current
+ASR endpoint does not send partial text, so interim frames are handled here
+for compatibility but are not emitted by FonadaLabsSTTService today.
 """
 
 import os
@@ -12,7 +16,7 @@ import os
 from dotenv import load_dotenv
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import LLMRunFrame
+from pipecat.frames.frames import ErrorFrame, Frame, InterimTranscriptionFrame, TranscriptionFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -20,73 +24,63 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
-from pipecat.services.google.llm import GoogleLLMService
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.workers.runner import WorkerRunner
 
-from pipecat_fonadalabs import FonadaLabsSTTService, FonadaLabsTTSService
+from pipecat_fonadalabs import FonadaLabsSTTService
 
 load_dotenv()
 
 transport_params = {
-    "webrtc": lambda: TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+    "webrtc": lambda: TransportParams(audio_in_enabled=True),
 }
 
 
-async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
-    language = os.getenv("FONADALABS_LANGUAGE", "en")
-    stt = FonadaLabsSTTService(language=language)
-    tts = FonadaLabsTTSService(voice_id=os.getenv("FONADALABS_VOICE_ID"), language=language)
-    llm = GoogleLLMService(
-        api_key=os.environ["GOOGLE_API_KEY"],
-        settings=GoogleLLMService.Settings(
-            system_instruction="You are a helpful voice assistant. Reply in one or two short "
-            "spoken sentences, without markdown or emojis."
-        ),
-    )
+class TranscriptPrinter(FrameProcessor):
+    """Display ASR frames and service errors without stopping the microphone."""
 
-    context = LLMContext()
-    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
-        context, user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer())
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, InterimTranscriptionFrame):
+            logger.info(f"[interim] {frame.text}")
+        elif isinstance(frame, TranscriptionFrame):
+            logger.info(f"[final] {frame.text}")
+        elif isinstance(frame, ErrorFrame):
+            logger.error(f"[ASR error] {frame.error}")
+        await self.push_frame(frame, direction)
+
+
+async def bot(runner_args: RunnerArguments):
+    api_key = os.getenv("FONADALABS_API_KEY")
+    if not api_key:
+        raise RuntimeError("Set FONADALABS_API_KEY in the environment or .env")
+
+    transport: BaseTransport = await create_transport(runner_args, transport_params)
+    stt = FonadaLabsSTTService(
+        api_key=api_key,
+        language=os.getenv("FONADALABS_LANGUAGE", "en"),
     )
-    pipeline = Pipeline(
-        [
-            transport.input(),
-            stt,
-            user_aggregator,
-            llm,
-            tts,
-            transport.output(),
-            assistant_aggregator,
-        ]
+    user_aggregator, _ = LLMContextAggregatorPair(
+        LLMContext(), user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer())
     )
+    pipeline = Pipeline([transport.input(), stt, TranscriptPrinter(), user_aggregator])
     worker = PipelineWorker(
         pipeline,
-        params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
+        params=PipelineParams(enable_metrics=True),
         idle_timeout_secs=runner_args.pipeline_idle_timeout_secs,
     )
 
-    @transport.event_handler("on_client_connected")
-    async def on_client_connected(transport, client):
-        logger.info("Client connected")
-        context.add_message({"role": "developer", "content": "Greet the user briefly."})
-        await worker.queue_frames([LLMRunFrame()])
-
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
-        logger.info("Client disconnected")
+        logger.info("Microphone disconnected")
         await worker.cancel()
 
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
     await runner.run()
-
-
-async def bot(runner_args: RunnerArguments):
-    transport = await create_transport(runner_args, transport_params)
-    await run_bot(transport, runner_args)
 
 
 if __name__ == "__main__":
