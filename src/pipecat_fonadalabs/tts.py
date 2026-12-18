@@ -19,6 +19,7 @@ from ._common import (
     is_credits_exhausted,
     language_code,
     resolve_api_key,
+    retry_after_hint,
     sleep_before_retry,
 )
 
@@ -180,7 +181,12 @@ class FonadaLabsTTSService(TTSService):
                             and not last_attempt
                             and not is_credits_exhausted(response.status, body)
                         ):
-                            await sleep_before_retry(attempt, response.headers.get("Retry-After"))
+                            await sleep_before_retry(
+                                attempt,
+                                retry_after_hint(
+                                    response.status, body, response.headers.get("Retry-After")
+                                ),
+                            )
                             continue
                         yield ErrorFrame(
                             error=f"FonadaLabs TTS error ({response.status}): {body[:500]}"

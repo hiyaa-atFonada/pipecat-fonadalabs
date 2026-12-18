@@ -54,13 +54,29 @@ def is_credits_exhausted(status: int, body: str) -> bool:
     )
 
 
+def retry_after_hint(status: int, body: str, header: str | None) -> str | None:
+    """Use the API's JSON retry delay for 429s when no header was supplied."""
+    if header is not None or status != 429:
+        return header
+    try:
+        detail = json.loads(body).get("detail", {})
+        if isinstance(detail, dict):
+            seconds = detail.get("details", {}).get("retry_after_seconds")
+            return str(seconds) if seconds is not None else None
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return None
+
+
 def retry_delay(attempt: int, retry_after: str | None) -> float:
     """Seconds to wait before retry ``attempt`` (0-based), honouring ``Retry-After``."""
     try:
         delay = float(retry_after) if retry_after else float(2**attempt)
     except ValueError:
         delay = float(2**attempt)
-    return min(max(delay, 0.0), MAX_RETRY_DELAY_S)
+    # A server-provided retry time must be honoured even when it exceeds the
+    # short cap used for client-side exponential backoff.
+    return max(delay, 0.0) if retry_after else min(max(delay, 0.0), MAX_RETRY_DELAY_S)
 
 
 class SessionOwner:

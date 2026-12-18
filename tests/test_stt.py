@@ -3,6 +3,7 @@ from conftest import json_response
 from pipecat.frames.frames import ErrorFrame, TranscriptionFrame
 from pipecat.transcriptions.language import Language
 
+import pipecat_fonadalabs.stt as stt_module
 from pipecat_fonadalabs import FonadaLabsSTTService
 
 PATH = "/v3/asr/transcribe"
@@ -46,6 +47,28 @@ async def test_transient_errors_are_retried_with_a_fresh_upload(fake_api):
     assert [f.text for f in frames] == ["hello"]
     assert len(fake_api.requests) == 3
     assert all("file" in form for _, form, _ in fake_api.requests)
+
+
+async def test_rate_limit_uses_json_retry_delay(fake_api, monkeypatch):
+    delays = []
+
+    async def record_retry(attempt, retry_after=None):
+        delays.append((attempt, retry_after))
+
+    monkeypatch.setattr(stt_module, "sleep_before_retry", record_retry)
+    fake_api.queue(
+        PATH,
+        json_response(
+            429,
+            {"detail": {"error": "rate_limit_exceeded", "details": {"retry_after_seconds": 8}}},
+        ),
+        json_response(200, {"text": "hello"}),
+    )
+
+    frames = await transcribe(fake_api)
+
+    assert [f.text for f in frames] == ["hello"]
+    assert delays == [(0, "8")]
 
 
 async def test_exhausted_credits_are_not_retried(fake_api):

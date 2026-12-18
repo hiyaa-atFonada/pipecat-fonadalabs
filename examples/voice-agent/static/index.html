@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FonadaLabs Voice Agent</title>
+<link rel="icon" type="image/png" href="/static/fonadalabs.png">
 <style>
   :root { --bg:#0d0f14; --panel:#161a22; --line:#252b37; --text:#e8ebf1; --muted:#8a93a6;
           --accent:#ff7a3d; --user:#4ea1ff; --bot:#ff7a3d; --ok:#3ccf7a; --err:#ff5a5a; }
@@ -12,7 +13,7 @@
          font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
   .wrap { max-width:860px; margin:0 auto; padding:24px 16px 40px; }
   header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-  .logo { width:34px; height:34px; border-radius:9px; object-fit:cover; display:block; }
+  .logo { width:45px; height:34px; flex:0 0 45px; object-fit:contain; display:block; }
   h1 { font-size:20px; margin:0; }
   .status { margin-left:auto; font-size:13px; color:var(--muted); display:flex; align-items:center; gap:8px; }
   .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); }
@@ -56,7 +57,7 @@
 <body>
 <div class="wrap">
   <header>
-    <img class="logo" src="/static/fonadalabs.png" alt="FonadaLabs" width="34" height="34">
+    <img class="logo" src="/static/fonadalabs.png" alt="FonadaLabs" width="45" height="34">
     <h1>FonadaLabs Voice Agent</h1>
     <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></div>
   </header>
@@ -104,6 +105,7 @@
 const $ = (id) => document.getElementById(id);
 let pc = null, events = null, micStream = null, session = null, audioCtx = null, rafId = null;
 let latencies = [], errors = 0;
+let pendingUsers = [], liveBot = null;
 
 fetch("/api/info").then(r => r.json()).then(i => {
   $("sttName").textContent = i.stt; $("llmName").textContent = i.llm;
@@ -147,8 +149,9 @@ function addMsg(kind, text, who) {
   const t = $("transcript"), el = document.createElement("div");
   el.className = "msg " + kind;
   if (who) { const w = document.createElement("span"); w.className = "who"; w.textContent = who; el.appendChild(w); }
-  el.appendChild(document.createTextNode(text));
+  const content = document.createElement("span"); content.textContent = text; el.appendChild(content);
   t.appendChild(el); t.scrollTop = t.scrollHeight;
+  return content;
 }
 
 function onEvent(e) {
@@ -158,9 +161,34 @@ function onEvent(e) {
       if (e.status === "ended" || e.status === "disconnected") { setStatus("Session ended", ""); }
       break;
     case "transcript":
-      addMsg(e.role, e.text, e.role === "user" ? "You" : "Agent"); break;
+      if (e.role === "user") {
+        const pending = pendingUsers.shift();
+        if (pending) pending.textContent = e.text;
+        else addMsg("user", e.text, "You");
+      } else addMsg("bot", e.text, "Agent");
+      break;
+    case "user_interim":
+      if (pendingUsers.length) pendingUsers[0].textContent = e.text;
+      else pendingUsers.push(addMsg("user", e.text, "You"));
+      break;
+    case "bot_start":
+      liveBot = null; break;
+    case "bot_delta":
+      if (!liveBot) liveBot = addMsg("bot", "", "Agent");
+      liveBot.textContent += e.text;
+      $("transcript").scrollTop = $("transcript").scrollHeight;
+      break;
+    case "bot_final":
+      if (liveBot) liveBot.textContent = e.text;
+      else addMsg("bot", e.text, "Agent");
+      liveBot = null;
+      break;
     case "state":
       $(e.who === "user" ? "youLabel" : "botLabel").classList.toggle("speaking", e.speaking);
+      if (e.who === "user") {
+        if (e.speaking) pendingUsers.push(addMsg("user", "Listening…", "You"));
+        else if (pendingUsers.length) pendingUsers[pendingUsers.length - 1].textContent = "Transcribing…";
+      }
       if (e.who === "bot") setStatus(e.speaking ? "Agent speaking" : "Listening", "on");
       break;
     case "latency":
@@ -178,6 +206,7 @@ function onEvent(e) {
     }
     case "error":
       errors++; $("errCount").textContent = errors;
+      if (/STT/i.test(e.source) && pendingUsers.length) pendingUsers.shift().textContent = "Transcription failed";
       addMsg("err", "⚠ " + e.source + ": " + e.message);
       if (e.fatal) setStatus("Stopped after an error", "bad");
       break;
@@ -204,6 +233,7 @@ async function connect() {
   $("connect").disabled = true; $("language").disabled = $("voice").disabled = true;
   setStatus("Connecting…", "busy");
   latencies = []; errors = 0; $("errCount").textContent = "0";
+  pendingUsers = []; liveBot = null;
   session = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
   try {
     micStream = await navigator.mediaDevices.getUserMedia({

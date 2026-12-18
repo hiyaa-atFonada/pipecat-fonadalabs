@@ -41,9 +41,9 @@ def test_language_code():
     assert language_code(None) == "en"
 
 
-def test_retry_delay_honours_retry_after_with_a_cap():
+def test_retry_delay_honours_server_hint_and_caps_client_backoff():
     assert retry_delay(0, None) == 1.0
     assert retry_delay(2, None) == 4.0
     assert retry_delay(0, "3") == 3.0
-    assert retry_delay(0, "600") == 10.0
+    assert retry_delay(0, "600") == 600.0
     assert retry_delay(1, "soon") == 2.0

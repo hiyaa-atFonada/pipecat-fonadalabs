@@ -22,6 +22,7 @@ from ._common import (
     is_credits_exhausted,
     language_code,
     resolve_api_key,
+    retry_after_hint,
     sleep_before_retry,
 )
 
@@ -156,7 +157,9 @@ class FonadaLabsSTTService(SegmentedSTTService):
                     return
                 if status in RETRYABLE_STATUSES and not last_attempt:
                     if not is_credits_exhausted(status, body):
-                        await sleep_before_retry(attempt, retry_after)
+                        await sleep_before_retry(
+                            attempt, retry_after_hint(status, body, retry_after)
+                        )
                         continue
                 yield ErrorFrame(error=f"FonadaLabs STT error ({status}): {body[:500]}")
                 return

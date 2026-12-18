@@ -6,7 +6,7 @@
 - **`FonadaLabsTTSService`**: Klone v3 Flash text-to-speech, streamed as it is generated, with catalog voices.
 - **`fetch_catalog()`**: the languages and voices you can use (public, no key needed).
 
-This integration is maintained by FonadaLabs.
+This community integration is maintained by the Fonada team at FonadaLabs.
 
 **Compatibility:** tested with Pipecat v1.17.0 and v1.19.0 on Python 3.12.
 
@@ -24,27 +24,34 @@ After publication, the PyPI install command is:
 pip install pipecat-fonadalabs
 ```
 
-To run the examples, include the extras they use (Silero VAD, SmallWebRTC, Gemini/OpenAI, RNNoise):
+To run the examples before the PyPI release, install the GitHub package with its example extras
+(Silero VAD, SmallWebRTC, Gemini/OpenAI, RNNoise):
 
 ```bash
-pip install "pipecat-fonadalabs[examples]"
+pip install "pipecat-fonadalabs[examples] @ git+https://github.com/hiyaa-atFonada/pipecat-fonadalabs.git"
 ```
 
 ## Prerequisites
 
-- A FonadaLabs API key, set as `FONADALABS_API_KEY`.
+- A FonadaLabs API key, set as `FONADALABS_API_KEY`. Copy `env.example` to `.env` for the
+  examples; the service also accepts `api_key=` explicitly. Keep the key on the server.
 - A voice ID for TTS, set as `FONADALABS_VOICE_ID` or passed as `voice_id`. To find one, call
   `fetch_catalog()` or use the voice agent example's voice picker.
 
 ## Usage
 
 ```python
+import os
+
+from pipecat.pipeline.pipeline import Pipeline
 from pipecat.transcriptions.language import Language
 from pipecat_fonadalabs import FonadaLabsSTTService, FonadaLabsTTSService
 
-stt = FonadaLabsSTTService(api_key="...", language=Language.HI)
-tts = FonadaLabsTTSService(api_key="...", voice_id="JN1v9xWt", language=Language.HI)
+api_key = os.environ["FONADALABS_API_KEY"]
+stt = FonadaLabsSTTService(api_key=api_key, language=Language.HI)
+tts = FonadaLabsTTSService(api_key=api_key, voice_id="YOUR_VOICE_SHARE_ID", language=Language.HI)
 
+# Connect these services to your Pipecat transport, VAD-equipped user aggregator, and LLM.
 pipeline = Pipeline(
     [
         transport.input(),
@@ -121,9 +128,11 @@ python examples/foundational.py
 ```
 
 **Voice agent:** a complete agent with its own web page. It lets you pick a language and voice, and
-shows a live transcript and per-service latency. It also adds noise suppression (RNNoise), echo-safe
-interruptions (while the agent speaks, interrupting takes 3 transcribed words) and spoken apologies
-on errors. It logs every session to `examples/voice-agent/logs/`.
+shows a live transcript and per-service latency. It also adds noise suppression (RNNoise),
+voice-activity barge-in that cancels the current answer, and spoken apologies on errors.
+It logs every session to `examples/voice-agent/logs/`. FonadaLabs STT transcribes completed
+VAD-delimited audio segments, so the new answer starts after the user pauses and transcription
+returns; it cannot show word-by-word interim ASR from this endpoint.
 
 ```bash
 python examples/voice-agent/server.py                  # http://localhost:7860
@@ -141,7 +150,6 @@ Voice agent settings (`.env`):
 | `FONADALABS_AGENT_LLM_MODEL` | service default | LLM model, e.g. `gemini-3.5-flash-lite` |
 | `FONADALABS_LANGUAGE` / `FONADALABS_VOICE_ID` | `en` / first voice | Preselected language and voice |
 | `FONADALABS_AGENT_NOISE_FILTER` | `1` | RNNoise on the microphone |
-| `FONADALABS_AGENT_INTERRUPT_MIN_WORDS` | `3` | Words needed to interrupt the agent while it speaks (`0` = any voice) |
 | `FONADALABS_AGENT_PROMPT` / `FONADALABS_AGENT_GREETING` | built in | System prompt and opening instruction |
 
 ## Development

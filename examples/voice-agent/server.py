@@ -150,7 +150,7 @@ def build_app(cfg: AgentConfig, host: str) -> FastAPI:
         return {
             "stt": "FonadaLabs Kapture v3",
             "llm": cfg.llm_label,
-            "tts": "FonadaLabs Klone v2 Flash",
+            "tts": "FonadaLabs Klone v3 Flash",
             "default_language": cfg.default_language,
             "default_voice_id": cfg.default_voice_id,
             "log_file": str(LOG_FILE),

@@ -15,8 +15,12 @@ from pipecat.frames.frames import (
     ErrorFrame,
     Frame,
     InputAudioRawFrame,
+    InterimTranscriptionFrame,
+    LLMFullResponseStartFrame,
     LLMRunFrame,
+    LLMTextFrame,
     MetricsFrame,
+    TranscriptionFrame,
     TTSSpeakFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
@@ -33,10 +37,8 @@ from pipecat.processors.aggregators.llm_response_universal import (
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
-from pipecat.turns.user_start.min_words_user_turn_start_strategy import (
-    MinWordsUserTurnStartStrategy,
-)
 from pipecat.turns.user_start.vad_user_turn_start_strategy import VADUserTurnStartStrategy
+from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
@@ -71,7 +73,6 @@ class AgentConfig:
     prompt: str
     greeting: str
     noise_filter: bool
-    interrupt_min_words: int
 
     @property
     def llm_label(self) -> str:
@@ -98,7 +99,6 @@ class AgentConfig:
             prompt=os.getenv("FONADALABS_AGENT_PROMPT", DEFAULT_PROMPT),
             greeting=os.getenv("FONADALABS_AGENT_GREETING", DEFAULT_GREETING),
             noise_filter=_flag("FONADALABS_AGENT_NOISE_FILTER", "1"),
-            interrupt_min_words=int(os.getenv("FONADALABS_AGENT_INTERRUPT_MIN_WORDS", "1")),
         )
 
 
@@ -138,33 +138,11 @@ def make_noise_filter(enabled: bool):
         return None
 
 
-class QuietVADUserTurnStartStrategy(VADUserTurnStartStrategy):
-    """Starts a turn directly from VAD, including immediate barge-in."""
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self._bot_speaking = False
-
-    async def process_frame(self, frame: Frame):
-        if isinstance(frame, BotStartedSpeakingFrame):
-            self._bot_speaking = True
-        elif isinstance(frame, BotStoppedSpeakingFrame):
-            self._bot_speaking = False
-        await super().process_frame(frame)
-
-
-def make_turn_strategies(min_words: int) -> UserTurnStrategies | None:
-    """How a user turn starts.
-
-    While the agent is silent, voice activity starts the turn at once. While it is
-    speaking, the user must say ``min_words`` transcribed words to interrupt, so the
-    agent's own voice leaking into the microphone, coughs or background noise don't
-    cut it off. ``0`` keeps Pipecat's default instant barge-in.
-    """
-    if min_words <= 1:
-        return UserTurnStrategies(start=[QuietVADUserTurnStartStrategy()])
+def make_turn_strategies() -> UserTurnStrategies:
+    """Interrupt on speech onset and answer once the new utterance is transcribed."""
     return UserTurnStrategies(
-        start=[QuietVADUserTurnStartStrategy(), MinWordsUserTurnStartStrategy(min_words=min_words)]
+        start=[VADUserTurnStartStrategy()],
+        stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.2)],
     )
 
 
@@ -190,6 +168,10 @@ class AgentObserver(BaseObserver):
         UserStoppedSpeakingFrame,
         BotStartedSpeakingFrame,
         BotStoppedSpeakingFrame,
+        InterimTranscriptionFrame,
+        TranscriptionFrame,
+        LLMFullResponseStartFrame,
+        LLMTextFrame,
     )
 
     def __init__(self, emit: Emit, on_error: Callable[[str, str], Awaitable[None]]):
@@ -246,6 +228,14 @@ class AgentObserver(BaseObserver):
                 self._emit("latency", seconds=round(latency, 2))
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._emit("state", who="bot", speaking=False)
+        elif isinstance(frame, InterimTranscriptionFrame):
+            self._emit("user_interim", text=frame.text)
+        elif isinstance(frame, TranscriptionFrame):
+            self._emit("transcript", role="user", text=frame.text)
+        elif isinstance(frame, LLMFullResponseStartFrame):
+            self._emit("bot_start")
+        elif isinstance(frame, LLMTextFrame):
+            self._emit("bot_delta", text=frame.text)
         elif isinstance(frame, MetricsFrame):
             for m in frame.data:
                 if isinstance(m, (TTFBMetricsData, ProcessingMetricsData)) and m.value:
@@ -287,8 +277,8 @@ async def run_session(
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=0.1)),
-            user_turn_strategies=make_turn_strategies(cfg.interrupt_min_words),
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(start_secs=0.1, stop_secs=0.35)),
+            user_turn_strategies=make_turn_strategies(),
         ),
     )
 
@@ -321,13 +311,12 @@ async def run_session(
     async def on_user_turn_stopped(aggregator, strategy, message):
         if message.content:
             logger.info(f"[user] {message.content}")
-            emit("transcript", role="user", text=message.content)
 
     @assistant_agg.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
         if message.content:
             logger.info(f"[bot] {message.content}")
-            emit("transcript", role="bot", text=message.content)
+            emit("bot_final", text=message.content)
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
