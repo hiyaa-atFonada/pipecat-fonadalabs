@@ -1,0 +1,152 @@
+# pipecat-fonadalabs
+
+[FonadaLabs](https://fonada.ai) speech services for [Pipecat](https://github.com/pipecat-ai/pipecat):
+
+- **`FonadaLabsSTTService`**: Kapture v3 speech-to-text for English and Indian languages.
+- **`FonadaLabsTTSService`**: Klone v3 Flash text-to-speech, streamed as it is generated, with catalog voices.
+- **`fetch_catalog()`**: the languages and voices you can use (public, no key needed).
+
+This integration is maintained by FonadaLabs.
+
+**Compatibility:** tested with Pipecat v1.17.0 and v1.19.0 on Python 3.12.
+
+## Installation
+
+Install from GitHub until the first PyPI release:
+
+```bash
+pip install git+https://github.com/hiyaa-atFonada/pipecat-fonadalabs.git
+```
+
+After publication, the PyPI install command is:
+
+```bash
+pip install pipecat-fonadalabs
+```
+
+To run the examples, include the extras they use (Silero VAD, SmallWebRTC, Gemini/OpenAI, RNNoise):
+
+```bash
+pip install "pipecat-fonadalabs[examples]"
+```
+
+## Prerequisites
+
+- A FonadaLabs API key, set as `FONADALABS_API_KEY`.
+- A voice ID for TTS, set as `FONADALABS_VOICE_ID` or passed as `voice_id`. To find one, call
+  `fetch_catalog()` or use the voice agent example's voice picker.
+
+## Usage
+
+```python
+from pipecat.transcriptions.language import Language
+from pipecat_fonadalabs import FonadaLabsSTTService, FonadaLabsTTSService
+
+stt = FonadaLabsSTTService(api_key="...", language=Language.HI)
+tts = FonadaLabsTTSService(api_key="...", voice_id="JN1v9xWt", language=Language.HI)
+
+pipeline = Pipeline(
+    [
+        transport.input(),
+        stt,
+        user_aggregator,
+        llm,
+        tts,
+        transport.output(),
+        assistant_aggregator,
+    ]
+)
+```
+
+`FonadaLabsSTTService` is a `SegmentedSTTService`: it transcribes each utterance once the VAD
+reports that the user stopped speaking. Give the user aggregator a VAD analyzer, as in the
+examples.
+
+### Choosing a language and voice
+
+```python
+from pipecat_fonadalabs import fetch_catalog
+
+catalog = await fetch_catalog()
+catalog.voice_agent_languages()  # {"en": "English", "hi": "Hindi", ...}: STT and TTS both work
+catalog.voices("hi")  # [FonadaLabsVoice(id="...", name="..."), ...]
+```
+
+### Settings
+
+| `FonadaLabsTTSService.Settings` | Meaning |
+| --- | --- |
+| `voice` | Voice ID (catalog `share_id`) |
+| `language` | Language of the text; only the base code is sent (`hi-IN` → `hi`) |
+| `speed` | Speaking-rate multiplier, 0.25–4.0 |
+| `instruct` | Style instruction, e.g. `"speak warmly"` |
+
+You can change settings at runtime with Pipecat's `TTSUpdateSettingsFrame` / `STTUpdateSettingsFrame`. Partial constructor settings are merged over `voice_id` and `language` defaults.
+
+### Constructor parameters (both services)
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `api_key` | `FONADALABS_API_KEY` | API key |
+| `language` | `Language.EN` | Language |
+| `voice_id` (TTS only) | `FONADALABS_VOICE_ID` | Voice to speak with |
+| `max_retries` | `2` | Retries for rate limits (429) and transient upstream errors (502/503/504/network) |
+| `request_timeout` | 30 s (STT), 60 s (TTS) | Total time per request |
+| `aiohttp_session` | created internally | Share an existing `aiohttp.ClientSession` |
+| `base_url` | `https://api.fonada.ai` | API base URL |
+
+### Error handling
+
+- Failures push a non-fatal `ErrorFrame`, so your app can react (for example by speaking an apology).
+- Rate limits and transient upstream errors are retried with backoff, honouring `Retry-After`.
+  A 429 for used-up credits (`credits_exhausted`) is reported at once.
+- STT treats `502 empty_transcript` (silence or noise) as "no speech" and pushes nothing.
+- TTS retries only before any audio has been played, so a reply is never heard twice.
+- The streaming TTS request uses multipart fields, including `model=klone_v3_flash`.
+
+## Examples
+
+Copy `env.example` to `.env` and fill it in.
+
+**Foundational example:** a minimal bot on Pipecat's development runner:
+
+```bash
+python examples/foundational.py
+# open http://localhost:7860
+```
+
+**Voice agent:** a complete agent with its own web page. It lets you pick a language and voice, and
+shows a live transcript and per-service latency. It also adds noise suppression (RNNoise), echo-safe
+interruptions (while the agent speaks, interrupting takes 3 transcribed words) and spoken apologies
+on errors. It logs every session to `examples/voice-agent/logs/`.
+
+```bash
+python examples/voice-agent/server.py                  # http://localhost:7860
+python examples/voice-agent/server.py --host 0.0.0.0 --https   # from another computer
+```
+
+Browsers only allow the microphone on `localhost` or HTTPS. With `--https` the page uses a
+self-signed certificate; accept the browser warning once.
+
+Voice agent settings (`.env`):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FONADALABS_AGENT_LLM` | `google` | `google` (needs `GOOGLE_API_KEY`) or `openai` (needs `OPENAI_API_KEY`) |
+| `FONADALABS_AGENT_LLM_MODEL` | service default | LLM model, e.g. `gemini-3.5-flash-lite` |
+| `FONADALABS_LANGUAGE` / `FONADALABS_VOICE_ID` | `en` / first voice | Preselected language and voice |
+| `FONADALABS_AGENT_NOISE_FILTER` | `1` | RNNoise on the microphone |
+| `FONADALABS_AGENT_INTERRUPT_MIN_WORDS` | `3` | Words needed to interrupt the agent while it speaks (`0` = any voice) |
+| `FONADALABS_AGENT_PROMPT` / `FONADALABS_AGENT_GREETING` | built in | System prompt and opening instruction |
+
+## Development
+
+```bash
+uv venv && uv pip install -e ".[examples]" --group dev
+uv run pytest        # tests use a local fake API: no key, no credits
+uv run ruff check && uv run ruff format --check
+```
+
+## License
+
+BSD 2-Clause, see [LICENSE](LICENSE).

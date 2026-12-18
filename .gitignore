@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+.env
+.pytest_cache/
+.ruff_cache/
+examples/voice-agent/logs/
+examples/voice-agent/certs/
+uv.lock

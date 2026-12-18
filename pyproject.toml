@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pipecat-fonadalabs"
+version = "0.1.0"
+description = "FonadaLabs speech-to-text and text-to-speech services for Pipecat"
+readme = "README.md"
+license = "BSD-2-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "FonadaLabs" }]
+keywords = ["pipecat", "fonadalabs", "speech-to-text", "text-to-speech", "voice-agent"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+dependencies = [
+    "pipecat-ai>=1.17.0,<2",
+    "aiohttp>=3.9",
+]
+
+[project.urls]
+Repository = "https://github.com/hiyaa-atFonada/pipecat-fonadalabs"
+Issues = "https://github.com/hiyaa-atFonada/pipecat-fonadalabs/issues"
+Changelog = "https://github.com/hiyaa-atFonada/pipecat-fonadalabs/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+# Runs the examples (Silero VAD, SmallWebRTC, Gemini/OpenAI, RNNoise).
+examples = [
+    "pipecat-ai[google,openai,silero,webrtc,runner,rnnoise]>=1.17.0,<2",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pipecat_fonadalabs"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "D"]
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+"examples/*" = ["D"]

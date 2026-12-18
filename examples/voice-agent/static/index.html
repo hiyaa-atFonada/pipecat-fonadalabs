@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FonadaLabs Voice Agent</title>
+<style>
+  :root { --bg:#0d0f14; --panel:#161a22; --line:#252b37; --text:#e8ebf1; --muted:#8a93a6;
+          --accent:#ff7a3d; --user:#4ea1ff; --bot:#ff7a3d; --ok:#3ccf7a; --err:#ff5a5a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .wrap { max-width:860px; margin:0 auto; padding:24px 16px 40px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .logo { width:34px; height:34px; border-radius:9px; object-fit:cover; display:block; }
+  h1 { font-size:20px; margin:0; }
+  .status { margin-left:auto; font-size:13px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); }
+  .dot.on { background:var(--ok); } .dot.busy { background:#f5c542; } .dot.bad { background:var(--err); }
+  .stack { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0; }
+  .chip { background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:4px 12px;
+          font-size:13px; color:var(--muted); }
+  .chip b { color:var(--text); font-weight:600; }
+  .pickers { display:flex; gap:12px; flex-wrap:wrap; margin:0 0 14px; }
+  .pickers label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); flex:1; min-width:180px; }
+  select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px;
+           padding:9px 10px; font-size:15px; width:100%; }
+  select:disabled { opacity:.6; }
+  .controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  button { border:0; border-radius:10px; padding:11px 22px; font-size:15px; font-weight:600; cursor:pointer;
+           background:var(--accent); color:#111; }
+  button.stop { background:var(--panel); color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .meters { display:flex; gap:16px; flex:1; min-width:220px; }
+  .meter { flex:1; font-size:12px; color:var(--muted); }
+  .bar { height:8px; background:var(--panel); border-radius:4px; overflow:hidden; margin-top:4px; border:1px solid var(--line); }
+  .fill { height:100%; width:0; transition:width .08s; }
+  #micFill { background:var(--user); } #botFill { background:var(--bot); }
+  .grid { display:grid; grid-template-columns: 1fr 240px; gap:16px; margin-top:20px; }
+  @media (max-width:720px) { .grid { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .panel h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  #transcript { height:420px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
+  .msg { max-width:85%; padding:8px 12px; border-radius:12px; overflow-wrap:anywhere; }
+  .msg.user { align-self:flex-end; background:#1d3554; }
+  .msg.bot { align-self:flex-start; background:#3a2418; }
+  .msg .who { font-size:11px; color:var(--muted); display:block; }
+  .msg.sys { align-self:center; background:transparent; color:var(--muted); font-size:13px; }
+  .msg.err { align-self:stretch; max-width:100%; background:#3b1717; color:#ffb3b3; font-size:13px; }
+  .stat { display:flex; justify-content:space-between; font-size:13px; padding:5px 0; border-bottom:1px solid var(--line); }
+  .stat span:last-child { font-variant-numeric:tabular-nums; }
+  .hint { font-size:12px; color:var(--muted); margin-top:12px; overflow-wrap:anywhere; }
+  .speaking { color:var(--text) !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/static/fonadalabs.png" alt="FonadaLabs" width="34" height="34">
+    <h1>FonadaLabs Voice Agent</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></div>
+  </header>
+
+  <div class="stack" id="stack">
+    <span class="chip">STT <b id="sttName">…</b></span>
+    <span class="chip">LLM <b id="llmName">…</b></span>
+    <span class="chip">TTS <b id="ttsName">…</b></span>
+  </div>
+
+  <div class="pickers">
+    <label>Language<select id="language" disabled><option>Loading…</option></select></label>
+    <label>Voice<select id="voice" disabled><option>Loading…</option></select></label>
+  </div>
+
+  <div class="controls">
+    <button id="connect">Connect</button>
+    <button id="disconnect" class="stop" disabled>Disconnect</button>
+    <div class="meters">
+      <div class="meter" id="youLabel">You<div class="bar"><div class="fill" id="micFill"></div></div></div>
+      <div class="meter" id="botLabel">Agent<div class="bar"><div class="fill" id="botFill"></div></div></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Conversation</h2>
+      <div id="transcript"><div class="msg sys">Pick a language and voice, click Connect and allow the microphone. The agent will greet you.</div></div>
+    </div>
+    <div class="panel">
+      <h2>Latency</h2>
+      <div class="stat"><span>Last reply</span><span id="lat">–</span></div>
+      <div class="stat"><span>Average reply</span><span id="latAvg">–</span></div>
+      <div class="stat"><span>FonadaLabs STT</span><span id="mStt">–</span></div>
+      <div class="stat"><span>LLM first token</span><span id="mLlm">–</span></div>
+      <div class="stat"><span>FonadaLabs TTS first audio</span><span id="mTts">–</span></div>
+      <div class="stat"><span>Errors</span><span id="errCount">0</span></div>
+      <div class="hint" id="logHint"></div>
+    </div>
+  </div>
+  <audio id="botAudio" autoplay></audio>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let pc = null, events = null, micStream = null, session = null, audioCtx = null, rafId = null;
+let latencies = [], errors = 0;
+
+fetch("/api/info").then(r => r.json()).then(i => {
+  $("sttName").textContent = i.stt; $("llmName").textContent = i.llm;
+  $("ttsName").textContent = i.tts;
+  $("logHint").textContent = "Server log: " + i.log_file;
+  loadCatalog(i.default_language, i.default_voice_id);
+}).catch(() => loadCatalog());
+
+let catalog = [];
+const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+
+function fillVoices(preferred) {
+  const lang = catalog.find(l => l.code === $("language").value);
+  const sel = $("voice"); sel.innerHTML = "";
+  (lang ? lang.voices : []).forEach(v => sel.add(new Option(v.name, v.id)));
+  if (preferred && [...sel.options].some(o => o.value === preferred)) sel.value = preferred;
+  sel.disabled = !sel.options.length;
+}
+
+async function loadCatalog(defaultLang, defaultVoice) {
+  try {
+    const r = await fetch("/api/catalog"); const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    catalog = d.languages;
+    const sel = $("language"); sel.innerHTML = "";
+    catalog.forEach(l => sel.add(new Option(`${l.name} (${l.voices.length} voices)`, l.code)));
+    const lang = pref("fl-language") || defaultLang;
+    if (lang && catalog.some(l => l.code === lang)) sel.value = lang;
+    sel.disabled = false;
+    fillVoices(pref("fl-voice-" + sel.value) || defaultVoice);
+  } catch (e) {
+    addMsg("err", "Couldn't load languages and voices: " + (e.message || e));
+  }
+}
+$("language").onchange = () => { pref("fl-language", $("language").value); fillVoices(pref("fl-voice-" + $("language").value)); };
+$("voice").onchange = () => pref("fl-voice-" + $("language").value, $("voice").value);
+
+function setStatus(text, cls) { $("statusText").textContent = text; $("dot").className = "dot " + (cls || ""); }
+
+function addMsg(kind, text, who) {
+  const t = $("transcript"), el = document.createElement("div");
+  el.className = "msg " + kind;
+  if (who) { const w = document.createElement("span"); w.className = "who"; w.textContent = who; el.appendChild(w); }
+  el.appendChild(document.createTextNode(text));
+  t.appendChild(el); t.scrollTop = t.scrollHeight;
+}
+
+function onEvent(e) {
+  switch (e.type) {
+    case "status":
+      if (e.status === "connected") setStatus("Connected — talk any time", "on");
+      if (e.status === "ended" || e.status === "disconnected") { setStatus("Session ended", ""); }
+      break;
+    case "transcript":
+      addMsg(e.role, e.text, e.role === "user" ? "You" : "Agent"); break;
+    case "state":
+      $(e.who === "user" ? "youLabel" : "botLabel").classList.toggle("speaking", e.speaking);
+      if (e.who === "bot") setStatus(e.speaking ? "Agent speaking" : "Listening", "on");
+      break;
+    case "latency":
+      latencies.push(e.seconds);
+      $("lat").textContent = e.seconds.toFixed(2) + " s";
+      $("latAvg").textContent = (latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(2) + " s";
+      break;
+    case "metric": {
+      const p = e.processor || "";
+      const v = e.seconds.toFixed(2) + " s";
+      if (/STT/i.test(p) && e.metric === "processing") $("mStt").textContent = v;
+      else if (/LLM/i.test(p) && e.metric === "ttfb") $("mLlm").textContent = v;
+      else if (/TTS/i.test(p) && e.metric === "ttfb") $("mTts").textContent = v;
+      break;
+    }
+    case "error":
+      errors++; $("errCount").textContent = errors;
+      addMsg("err", "⚠ " + e.source + ": " + e.message);
+      if (e.fatal) setStatus("Stopped after an error", "bad");
+      break;
+  }
+}
+
+function meter(stream, fillId) {
+  audioCtx = audioCtx || new AudioContext();
+  const an = audioCtx.createAnalyser(); an.fftSize = 512;
+  audioCtx.createMediaStreamSource(stream).connect(an);
+  const buf = new Uint8Array(an.fftSize);
+  return () => {
+    an.getByteTimeDomainData(buf);
+    let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+    $(fillId).style.width = Math.min(100, peak / 64 * 100) + "%";
+  };
+}
+
+async function connect() {
+  if (!window.RTCPeerConnection || !navigator.mediaDevices) {
+    addMsg("err", "This browser blocks the microphone/WebRTC on this address. Open the page as http://localhost:<port> (e.g. through an SSH tunnel) or over HTTPS.");
+    return;
+  }
+  $("connect").disabled = true; $("language").disabled = $("voice").disabled = true;
+  setStatus("Connecting…", "busy");
+  latencies = []; errors = 0; $("errCount").textContent = "0";
+  session = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    events = new EventSource("/api/events?session=" + encodeURIComponent(session));
+    events.onmessage = (m) => onEvent(JSON.parse(m.data));
+
+    pc = new RTCPeerConnection();
+    pc.addTransceiver(micStream.getAudioTracks()[0], { direction: "sendrecv" });
+    pc.addTransceiver("video", { direction: "sendrecv" });
+    const meters = [meter(micStream, "micFill")];
+    pc.ontrack = (ev) => {
+      if (ev.track.kind !== "audio") return;
+      const s = new MediaStream([ev.track]);
+      $("botAudio").srcObject = s;
+      meters.push(meter(s, "botFill"));
+    };
+    pc.onconnectionstatechange = () => {
+      if (["failed", "disconnected"].includes(pc?.connectionState)) {
+        setStatus("Connection lost", "bad"); addMsg("err", "WebRTC connection " + pc.connectionState + ".");
+        disconnect();
+      }
+    };
+    const tick = () => { meters.forEach(m => m()); rafId = requestAnimationFrame(tick); }; tick();
+
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise((res) => {
+      if (pc.iceGatheringState === "complete") return res();
+      const t = setTimeout(res, 3000);
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } };
+    });
+    const r = await fetch("/api/offer", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sdp: pc.localDescription.sdp, type: pc.localDescription.type,
+                             request_data: { session, language: $("language").value, voice_id: $("voice").value } }) });
+    const answer = await r.json();
+    if (!r.ok || !answer.sdp) throw new Error(answer.error || ("offer rejected (" + r.status + ")"));
+    await pc.setRemoteDescription({ sdp: answer.sdp, type: answer.type });
+    $("disconnect").disabled = false;
+    addMsg("sys", "Connected. Say something whenever you like — you can interrupt the agent.");
+  } catch (err) {
+    addMsg("err", "Could not connect: " + (err.message || err));
+    setStatus("Not connected", "bad");
+    disconnect();
+  }
+}
+
+function disconnect() {
+  if (rafId) cancelAnimationFrame(rafId); rafId = null;
+  if (pc) { pc.close(); pc = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  // Keep the event stream open briefly so the final "ended" event and late errors still arrive.
+  const ev = events; events = null; if (ev) setTimeout(() => ev.close(), 3000);
+  $("micFill").style.width = $("botFill").style.width = "0";
+  $("connect").disabled = false; $("disconnect").disabled = true;
+  $("language").disabled = !catalog.length; $("voice").disabled = !$("voice").options.length;
+  if ($("statusText").textContent.startsWith("Connect")) setStatus("Not connected", "");
+}
+
+$("connect").onclick = connect;
+$("disconnect").onclick = () => { disconnect(); setStatus("Disconnected", ""); addMsg("sys", "Disconnected."); };
+window.addEventListener("beforeunload", () => { if (pc) pc.close(); });
+</script>
+</body>
+</html>
