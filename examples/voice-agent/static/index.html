@@ -105,7 +105,8 @@
 const $ = (id) => document.getElementById(id);
 let pc = null, events = null, micStream = null, session = null, audioCtx = null, rafId = null;
 let latencies = [], errors = 0;
-let pendingUsers = [], liveBot = null;
+let liveBot = null, botText = "", botShown = 0, botSpeaking = false, botTimer = null;
+let finalBotText = null, botInterrupted = false, botFinalized = false;
 
 fetch("/api/info").then(r => r.json()).then(i => {
   $("sttName").textContent = i.stt; $("llmName").textContent = i.llm;
@@ -154,6 +155,30 @@ function addMsg(kind, text, who) {
   return content;
 }
 
+function stopBotTyping() {
+  if (botTimer) clearInterval(botTimer);
+  botTimer = null;
+}
+
+function showBotText() {
+  if (!botSpeaking || botShown >= botText.length) return;
+  if (!liveBot) liveBot = addMsg("bot", "", "Agent");
+  // Pace the display with speech instead of showing the LLM's entire reply first.
+  botShown = Math.min(botShown + 1, botText.length);
+  liveBot.textContent = botText.slice(0, botShown);
+  $("transcript").scrollTop = $("transcript").scrollHeight;
+}
+
+function finishBotText() {
+  if (botInterrupted) return;
+  const text = finalBotText ?? botText;
+  if (text.trim()) {
+    if (!liveBot) liveBot = addMsg("bot", "", "Agent");
+    liveBot.textContent = text;
+  }
+  botShown = text.length;
+}
+
 function onEvent(e) {
   switch (e.type) {
     case "status":
@@ -161,35 +186,44 @@ function onEvent(e) {
       if (e.status === "ended" || e.status === "disconnected") { setStatus("Session ended", ""); }
       break;
     case "transcript":
-      if (e.role === "user") {
-        const pending = pendingUsers.shift();
-        if (pending) pending.textContent = e.text;
-        else addMsg("user", e.text, "You");
-      } else addMsg("bot", e.text, "Agent");
+      if (e.role === "user" && e.text?.trim()) addMsg("user", e.text, "You");
+      else if (e.role !== "user") addMsg("bot", e.text, "Agent");
       break;
     case "user_interim":
-      if (pendingUsers.length) pendingUsers[0].textContent = e.text;
-      else pendingUsers.push(addMsg("user", e.text, "You"));
+      // Kapture v3 returns only final transcripts. Other STT services may emit interim text.
       break;
     case "bot_start":
-      liveBot = null; break;
+      if (botText && !botFinalized) break;
+      stopBotTyping(); liveBot = null; botText = ""; botShown = 0; botSpeaking = false;
+      finalBotText = null; botInterrupted = false; botFinalized = false; break;
     case "bot_delta":
-      if (!liveBot) liveBot = addMsg("bot", "", "Agent");
-      liveBot.textContent += e.text;
-      $("transcript").scrollTop = $("transcript").scrollHeight;
+      botText += e.text;
       break;
     case "bot_final":
-      if (liveBot) liveBot.textContent = e.text;
-      else addMsg("bot", e.text, "Agent");
-      liveBot = null;
+      // Wait for playback to stop before showing the full spoken answer.
+      if (botFinalized) break;
+      finalBotText = e.text;
+      botFinalized = true;
+      if (!botSpeaking) { stopBotTyping(); finishBotText(); }
       break;
     case "state":
       $(e.who === "user" ? "youLabel" : "botLabel").classList.toggle("speaking", e.speaking);
-      if (e.who === "user") {
-        if (e.speaking) pendingUsers.push(addMsg("user", "Listening…", "You"));
-        else if (pendingUsers.length) pendingUsers[pendingUsers.length - 1].textContent = "Transcribing…";
+      if (e.who === "user" && e.speaking && botSpeaking) {
+        // Barge-in: do not reveal text from the answer the user just interrupted.
+        stopBotTyping(); botSpeaking = false; botInterrupted = true;
+        botText = liveBot?.textContent || "";
+        botShown = botText.length; liveBot = null;
       }
-      if (e.who === "bot") setStatus(e.speaking ? "Agent speaking" : "Listening", "on");
+      if (e.who === "bot") {
+        botSpeaking = e.speaking;
+        setStatus(e.speaking ? "Agent speaking" : "Listening", "on");
+        if (e.speaking) {
+          if (!botTimer) botTimer = setInterval(showBotText, 55);
+        } else {
+          stopBotTyping();
+          finishBotText();
+        }
+      }
       break;
     case "latency":
       latencies.push(e.seconds);
@@ -206,7 +240,6 @@ function onEvent(e) {
     }
     case "error":
       errors++; $("errCount").textContent = errors;
-      if (/STT/i.test(e.source) && pendingUsers.length) pendingUsers.shift().textContent = "Transcription failed";
       addMsg("err", "⚠ " + e.source + ": " + e.message);
       if (e.fatal) setStatus("Stopped after an error", "bad");
       break;
@@ -233,7 +266,8 @@ async function connect() {
   $("connect").disabled = true; $("language").disabled = $("voice").disabled = true;
   setStatus("Connecting…", "busy");
   latencies = []; errors = 0; $("errCount").textContent = "0";
-  pendingUsers = []; liveBot = null;
+  stopBotTyping(); liveBot = null; botText = ""; botShown = 0; botSpeaking = false;
+  finalBotText = null; botInterrupted = false; botFinalized = false;
   session = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
