@@ -41,6 +41,7 @@ from pipecat.turns.user_start.vad_user_turn_start_strategy import VADUserTurnSta
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
+from scenarios import SCENARIOS
 
 from pipecat_fonadalabs import FonadaLabsSTTService, FonadaLabsTTSService
 
@@ -258,9 +259,11 @@ async def run_session(
     language_name: str,
     voice_id: str,
     emit: Emit,
+    scenario_id: str = "assistant",
 ) -> None:
     """Run one conversation over an established WebRTC connection."""
-    logger.info(f"[session] language={language} voice={voice_id}")
+    scenario = SCENARIOS[scenario_id]
+    logger.info(f"[session] language={language} voice={voice_id} scenario={scenario_id}")
     transport = SmallWebRTCTransport(
         webrtc_connection=connection,
         params=TransportParams(
@@ -271,7 +274,7 @@ async def run_session(
     )
     stt = FonadaLabsSTTService(api_key=cfg.api_key, language=language)
     tts = FonadaLabsTTSService(api_key=cfg.api_key, voice_id=voice_id, language=language)
-    llm = make_llm(cfg, f"{cfg.prompt} Always reply in {language_name}.")
+    llm = make_llm(cfg, f"{cfg.prompt} {scenario.prompt} Always reply in {language_name}.")
 
     context = LLMContext()
     user_agg, assistant_agg = LLMContextAggregatorPair(
@@ -322,7 +325,8 @@ async def run_session(
     async def on_client_connected(transport, client):
         logger.info("[session] client connected")
         emit("status", status="connected")
-        context.add_message({"role": "developer", "content": cfg.greeting})
+        greeting = cfg.greeting if cfg.greeting != DEFAULT_GREETING else scenario.greeting
+        context.add_message({"role": "developer", "content": greeting})
         await worker.queue_frames([LLMRunFrame()])
 
     @transport.event_handler("on_client_disconnected")

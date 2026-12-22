@@ -12,23 +12,18 @@ This community integration is maintained by the Fonada team at FonadaLabs.
 
 ## Installation
 
-Install from GitHub until the first PyPI release:
-
-```bash
-pip install git+https://github.com/hiyaa-atFonada/pipecat-fonadalabs.git
-```
-
-After publication, the PyPI install command is:
+Install the published package:
 
 ```bash
 pip install pipecat-fonadalabs
 ```
 
-To run the examples before the PyPI release, install the GitHub package with its example extras
-(Silero VAD, SmallWebRTC, Gemini/OpenAI, RNNoise):
+To run the full voice-agent example, clone this repository and install its example dependencies:
 
 ```bash
-pip install "pipecat-fonadalabs[examples] @ git+https://github.com/hiyaa-atFonada/pipecat-fonadalabs.git"
+git clone https://github.com/hiyaa-atFonada/pipecat-fonadalabs.git
+cd pipecat-fonadalabs
+uv sync --extra examples
 ```
 
 ## Prerequisites
@@ -115,6 +110,19 @@ You can change settings at runtime with Pipecat's `TTSUpdateSettingsFrame` / `ST
 
 Copy `env.example` to `.env` and fill it in.
 
+**Primary example — full voice agent:** start here for an end-to-end user experience. It lets you
+choose a language and voice, speak through the browser microphone, interrupt the agent, and hear
+streamed FonadaLabs TTS audio. Select **General assistant**, **Customer support**, or **Language
+practice** before connecting to try different conversation patterns:
+
+```bash
+python examples/voice-agent/server.py
+# open http://localhost:7860
+```
+
+See [USE_CASES.md](USE_CASES.md) for voice search, dictation, contact-center, TTS-only, and
+production deployment patterns.
+
 **Foundational example:** an ASR-only microphone pipeline on Pipecat's development runner. Set
 `FONADALABS_API_KEY`, connect at the URL below, and speak. Final transcripts and service errors
 appear in the terminal. Microphone audio flows continuously into Pipecat, but FonadaLabs Kapture v3
@@ -127,7 +135,7 @@ python examples/foundational.py
 # open http://localhost:7860
 ```
 
-**Voice agent:** a complete agent with its own web page. It lets you pick a language and voice, and
+**Voice agent details:** the complete agent has its own web page. It lets you pick a language and voice, and
 shows a live transcript and per-service latency. It also adds noise suppression (RNNoise),
 voice-activity barge-in that cancels the current answer, and spoken apologies on errors.
 It logs every session to `examples/voice-agent/logs/`. FonadaLabs STT transcribes completed

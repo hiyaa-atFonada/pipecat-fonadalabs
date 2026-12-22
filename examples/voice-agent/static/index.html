@@ -6,98 +6,139 @@
 <title>FonadaLabs Voice Agent</title>
 <link rel="icon" type="image/png" href="/static/fonadalabs.png">
 <style>
-  :root { --bg:#0d0f14; --panel:#161a22; --line:#252b37; --text:#e8ebf1; --muted:#8a93a6;
-          --accent:#ff7a3d; --user:#4ea1ff; --bot:#ff7a3d; --ok:#3ccf7a; --err:#ff5a5a; }
+  :root { color-scheme:dark; --bg:#080d1a; --panel:#121a2d; --panel2:#17223a; --line:#2d3a55;
+          --text:#f4f7ff; --muted:#a9b6cf; --cyan:#38d4e7; --violet:#ad8bff; --orange:#ffac6b;
+          --user:#56a9ff; --bot:#ffac6b; --ok:#6de5ad; --err:#ff828c; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text);
-         font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
-  .wrap { max-width:860px; margin:0 auto; padding:24px 16px 40px; }
-  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-  .logo { width:45px; height:34px; flex:0 0 45px; object-fit:contain; display:block; }
-  h1 { font-size:20px; margin:0; }
-  .status { margin-left:auto; font-size:13px; color:var(--muted); display:flex; align-items:center; gap:8px; }
-  .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); }
-  .dot.on { background:var(--ok); } .dot.busy { background:#f5c542; } .dot.bad { background:var(--err); }
-  .stack { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0; }
-  .chip { background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:4px 12px;
+  body { margin:0; min-height:100vh; color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+         background:radial-gradient(circle at 85% 0%,#343075 0,transparent 30%),
+                    radial-gradient(circle at 0% 35%,#103a55 0,transparent 38%),var(--bg); }
+  .wrap { max-width:1160px; margin:auto; padding:34px 24px 56px; }
+  header { display:flex; align-items:center; gap:18px; flex-wrap:wrap; margin-bottom:26px; }
+  .logo-shell { display:grid; place-items:center; width:66px; height:66px; flex:none; border:1px solid #37778a;
+                border-radius:20px; background:#101c2b; box-shadow:0 8px 30px #06111f8c; }
+  .logo { width:53px; height:53px; object-fit:contain; display:block; }
+  .eyebrow { margin:0 0 2px; color:var(--cyan); font-size:11px; letter-spacing:.15em; font-weight:800; text-transform:uppercase; }
+  h1 { margin:0; font-size:clamp(24px,3vw,34px); line-height:1.1; letter-spacing:-.035em; }
+  .subtitle { margin:5px 0 0; color:var(--muted); font-size:13px; }
+  .status { margin-left:auto; display:flex; align-items:center; gap:9px; padding:9px 14px; border:1px solid var(--line);
+            border-radius:999px; background:#132139; color:var(--text); font-size:13px; white-space:nowrap; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); box-shadow:0 0 0 4px #ffffff0b; }
+  .dot.on { background:var(--ok); box-shadow:0 0 0 4px #6de5ad25; }
+  .dot.busy { background:#f5d279; } .dot.bad { background:var(--err); }
+  .layout { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr); gap:18px; align-items:start; }
+  .main-column,.side-column { display:grid; gap:18px; min-width:0; }
+  .panel { min-width:0; background:linear-gradient(145deg,#172238,#11192b); border:1px solid var(--line);
+           border-radius:20px; box-shadow:0 16px 45px #03091840; }
+  .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:20px 22px 0; }
+  .panel-head h2 { margin:0; font-size:16px; letter-spacing:-.01em; }
+  .section-tag { color:var(--cyan); font-size:10px; text-transform:uppercase; letter-spacing:.14em; font-weight:800; }
+  .panel-body { padding:18px 22px 22px; }
+  .stack { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .chip { border:1px solid #38506c; border-radius:999px; background:#1d2b46; padding:6px 11px;
+          color:var(--muted); font-size:12px; }
+  .chip b { color:var(--text); font-weight:650; }
+  .pickers { display:grid; grid-template-columns:1fr; gap:12px; }
+  .pickers label { display:flex; flex-direction:column; gap:7px; font-size:12px; font-weight:700; color:#d2daf0; }
+  select { width:100%; min-width:0; padding:11px 13px; border:1px solid #425574; border-radius:11px;
+           background:#0d172a; color:var(--text); font:inherit; font-weight:500; }
+  select:focus-visible,button:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+  select:disabled { opacity:.55; }
+  .hint { margin-top:12px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+  #scenarioHint { min-height:18px; color:#b5cced; }
+  .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button { border:0; border-radius:11px; padding:11px 19px; cursor:pointer; font:inherit; font-weight:750;
+           color:#091523; background:linear-gradient(110deg,var(--cyan),#78e2ae); box-shadow:0 6px 20px #38d4e72b; }
+  button.stop { color:var(--text); background:#1f2c46; border:1px solid #435777; box-shadow:none; }
+  button:disabled { opacity:.48; cursor:default; box-shadow:none; }
+  .meters { display:grid; grid-template-columns:1fr 1fr; gap:15px; margin-top:18px; }
+  .meter { color:var(--muted); font-size:12px; }
+  .meter strong { display:block; margin-bottom:7px; color:#cbd8ee; font-weight:650; }
+  .bar { height:9px; overflow:hidden; border-radius:999px; background:#0b1426; border:1px solid #35465f; }
+  .fill { width:0; height:100%; transition:width .08s; border-radius:999px; }
+  #micFill { background:linear-gradient(90deg,#5b8aff,var(--cyan)); }
+  #botFill { background:linear-gradient(90deg,var(--violet),var(--orange)); }
+  #transcript { height:min(54vh,560px); min-height:350px; padding:20px 22px 24px; overflow-y:auto;
+                display:flex; flex-direction:column; gap:12px; scrollbar-color:#526889 transparent; }
+  .msg { max-width:84%; padding:10px 14px; border-radius:16px; overflow-wrap:anywhere; line-height:1.5; }
+  .msg.user { align-self:flex-end; background:#1c4571; border:1px solid #3979ad; border-bottom-right-radius:5px; }
+  .msg.bot { align-self:flex-start; background:#4b2d48; border:1px solid #845078; border-bottom-left-radius:5px; }
+  .msg .who { display:block; margin-bottom:3px; color:#dae4fa; opacity:.75; font-size:11px; font-weight:750; }
+  .msg.sys { align-self:center; max-width:95%; color:var(--muted); font-size:13px; text-align:center;
+             background:#19263d; border:1px dashed #40536f; }
+  .msg.err { align-self:stretch; max-width:100%; color:#ffd4d7; font-size:13px;
+             background:#542735; border:1px solid #9a4254; }
+  .stat { display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid #34435e;
           font-size:13px; color:var(--muted); }
-  .chip b { color:var(--text); font-weight:600; }
-  .pickers { display:flex; gap:12px; flex-wrap:wrap; margin:0 0 14px; }
-  .pickers label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); flex:1; min-width:180px; }
-  select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px;
-           padding:9px 10px; font-size:15px; width:100%; }
-  select:disabled { opacity:.6; }
-  .controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-  button { border:0; border-radius:10px; padding:11px 22px; font-size:15px; font-weight:600; cursor:pointer;
-           background:var(--accent); color:#111; }
-  button.stop { background:var(--panel); color:var(--text); border:1px solid var(--line); }
-  button:disabled { opacity:.5; cursor:default; }
-  .meters { display:flex; gap:16px; flex:1; min-width:220px; }
-  .meter { flex:1; font-size:12px; color:var(--muted); }
-  .bar { height:8px; background:var(--panel); border-radius:4px; overflow:hidden; margin-top:4px; border:1px solid var(--line); }
-  .fill { height:100%; width:0; transition:width .08s; }
-  #micFill { background:var(--user); } #botFill { background:var(--bot); }
-  .grid { display:grid; grid-template-columns: 1fr 240px; gap:16px; margin-top:20px; }
-  @media (max-width:720px) { .grid { grid-template-columns:1fr; } }
-  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
-  .panel h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
-  #transcript { height:420px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
-  .msg { max-width:85%; padding:8px 12px; border-radius:12px; overflow-wrap:anywhere; }
-  .msg.user { align-self:flex-end; background:#1d3554; }
-  .msg.bot { align-self:flex-start; background:#3a2418; }
-  .msg .who { font-size:11px; color:var(--muted); display:block; }
-  .msg.sys { align-self:center; background:transparent; color:var(--muted); font-size:13px; }
-  .msg.err { align-self:stretch; max-width:100%; background:#3b1717; color:#ffb3b3; font-size:13px; }
-  .stat { display:flex; justify-content:space-between; font-size:13px; padding:5px 0; border-bottom:1px solid var(--line); }
-  .stat span:last-child { font-variant-numeric:tabular-nums; }
-  .hint { font-size:12px; color:var(--muted); margin-top:12px; overflow-wrap:anywhere; }
-  .speaking { color:var(--text) !important; }
+  .stat:last-of-type { border-bottom:0; }
+  .stat span:last-child { color:var(--text); font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .speaking { color:var(--cyan) !important; }
+  @media(max-width:850px) { .layout { grid-template-columns:1fr; } .side-column { grid-template-columns:1fr 1fr; } }
+  @media(max-width:620px) { .wrap { padding:22px 14px 36px; } .status { margin-left:0; width:100%; }
+    .side-column,.pickers { grid-template-columns:1fr; } .panel-body { padding:16px; }
+    .panel-head { padding:17px 16px 0; } #transcript { padding:16px; height:420px; }
+    .msg { max-width:94%; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <img class="logo" src="/static/fonadalabs.png" alt="FonadaLabs" width="45" height="34">
-    <h1>FonadaLabs Voice Agent</h1>
-    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></div>
+    <div class="logo-shell"><img class="logo" src="/static/fonadalabs.png" alt="FonadaLabs" width="53" height="53"></div>
+    <div><p class="eyebrow">Live voice playground</p><h1>FonadaLabs Voice Agent</h1>
+      <p class="subtitle">Explore real conversations powered by Pipecat and FonadaLabs.</p></div>
+    <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></div>
   </header>
 
-  <div class="stack" id="stack">
-    <span class="chip">STT <b id="sttName">…</b></span>
-    <span class="chip">LLM <b id="llmName">…</b></span>
-    <span class="chip">TTS <b id="ttsName">…</b></span>
-  </div>
-
-  <div class="pickers">
-    <label>Language<select id="language" disabled><option>Loading…</option></select></label>
-    <label>Voice<select id="voice" disabled><option>Loading…</option></select></label>
-  </div>
-
-  <div class="controls">
-    <button id="connect">Connect</button>
-    <button id="disconnect" class="stop" disabled>Disconnect</button>
-    <div class="meters">
-      <div class="meter" id="youLabel">You<div class="bar"><div class="fill" id="micFill"></div></div></div>
-      <div class="meter" id="botLabel">Agent<div class="bar"><div class="fill" id="botFill"></div></div></div>
+  <main class="layout">
+    <div class="main-column">
+      <section class="panel" aria-labelledby="conversationTitle">
+        <div class="panel-head"><h2 id="conversationTitle">Conversation</h2><span class="section-tag">Live transcript</span></div>
+        <div id="transcript" role="log" aria-live="polite"><div class="msg sys">Choose a use case, language, and voice. Connect, allow the microphone, and start talking.</div></div>
+      </section>
     </div>
-  </div>
-
-  <div class="grid">
-    <div class="panel">
-      <h2>Conversation</h2>
-      <div id="transcript"><div class="msg sys">Pick a language and voice, click Connect and allow the microphone. The agent will greet you.</div></div>
+    <div class="side-column">
+      <section class="panel" aria-labelledby="setupTitle">
+        <div class="panel-head"><h2 id="setupTitle">Set up your session</h2><span class="section-tag">01</span></div>
+        <div class="panel-body">
+          <div class="stack" id="stack">
+            <span class="chip">STT <b id="sttName">…</b></span>
+            <span class="chip">LLM <b id="llmName">…</b></span>
+            <span class="chip">TTS <b id="ttsName">…</b></span>
+          </div>
+          <div class="pickers">
+            <label>Use case<select id="scenario" disabled><option>Loading…</option></select></label>
+            <label>Language<select id="language" disabled><option>Loading…</option></select></label>
+            <label>Voice<select id="voice" disabled><option>Loading…</option></select></label>
+          </div>
+          <div class="hint" id="scenarioHint"></div>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="sessionTitle">
+        <div class="panel-head"><h2 id="sessionTitle">Live session</h2><span class="section-tag">02</span></div>
+        <div class="panel-body">
+          <div class="controls"><button id="connect">Connect microphone</button>
+            <button id="disconnect" class="stop" disabled>Disconnect</button></div>
+          <div class="meters">
+            <div class="meter" id="youLabel"><strong>You</strong><div class="bar"><div class="fill" id="micFill"></div></div></div>
+            <div class="meter" id="botLabel"><strong>Agent</strong><div class="bar"><div class="fill" id="botFill"></div></div></div>
+          </div>
+          <div class="hint">Speak naturally. You can interrupt the agent during its reply.</div>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="performanceTitle">
+        <div class="panel-head"><h2 id="performanceTitle">Performance</h2><span class="section-tag">Session metrics</span></div>
+        <div class="panel-body">
+          <div class="stat"><span>Last reply</span><span id="lat">–</span></div>
+          <div class="stat"><span>Average reply</span><span id="latAvg">–</span></div>
+          <div class="stat"><span>FonadaLabs STT</span><span id="mStt">–</span></div>
+          <div class="stat"><span>LLM first token</span><span id="mLlm">–</span></div>
+          <div class="stat"><span>FonadaLabs TTS first audio</span><span id="mTts">–</span></div>
+          <div class="stat"><span>Errors</span><span id="errCount">0</span></div>
+          <div class="hint" id="logHint"></div>
+        </div>
+      </section>
     </div>
-    <div class="panel">
-      <h2>Latency</h2>
-      <div class="stat"><span>Last reply</span><span id="lat">–</span></div>
-      <div class="stat"><span>Average reply</span><span id="latAvg">–</span></div>
-      <div class="stat"><span>FonadaLabs STT</span><span id="mStt">–</span></div>
-      <div class="stat"><span>LLM first token</span><span id="mLlm">–</span></div>
-      <div class="stat"><span>FonadaLabs TTS first audio</span><span id="mTts">–</span></div>
-      <div class="stat"><span>Errors</span><span id="errCount">0</span></div>
-      <div class="hint" id="logHint"></div>
-    </div>
-  </div>
+  </main>
   <audio id="botAudio" autoplay></audio>
 </div>
 
@@ -112,6 +153,14 @@ fetch("/api/info").then(r => r.json()).then(i => {
   $("sttName").textContent = i.stt; $("llmName").textContent = i.llm;
   $("ttsName").textContent = i.tts;
   $("logHint").textContent = "Server log: " + i.log_file;
+  const scenarios = i.scenarios || [];
+  const scenarioSelect = $("scenario"); scenarioSelect.innerHTML = "";
+  scenarios.forEach(s => scenarioSelect.add(new Option(s.name, s.id)));
+  scenarioSelect.disabled = !scenarios.length;
+  scenarioSelect.onchange = () => {
+    $("scenarioHint").textContent = scenarios.find(s => s.id === scenarioSelect.value)?.description || "";
+  };
+  scenarioSelect.onchange();
   loadCatalog(i.default_language, i.default_voice_id);
 }).catch(() => loadCatalog());
 
@@ -127,8 +176,20 @@ function fillVoices(preferred) {
 }
 
 async function loadCatalog(defaultLang, defaultVoice) {
+  const fallbackLang = defaultLang || "en";
+  // Keep the configured voice usable while the large public catalog is loading.
+  const languageSel = $("language");
+  languageSel.innerHTML = "";
+  languageSel.add(new Option(fallbackLang.toUpperCase(), fallbackLang));
+  languageSel.value = fallbackLang;
+  languageSel.disabled = false;
+  const voiceSel = $("voice");
+  voiceSel.innerHTML = "";
+  if (defaultVoice) voiceSel.add(new Option("Configured voice", defaultVoice));
+  voiceSel.disabled = !defaultVoice;
+  $("scenario").disabled = false;
   try {
-    const r = await fetch("/api/catalog"); const d = await r.json();
+    const r = await fetch("/api/catalog", { signal: AbortSignal.timeout(6000) }); const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     catalog = d.languages;
     const sel = $("language"); sel.innerHTML = "";
@@ -138,7 +199,7 @@ async function loadCatalog(defaultLang, defaultVoice) {
     sel.disabled = false;
     fillVoices(pref("fl-voice-" + sel.value) || defaultVoice);
   } catch (e) {
-    addMsg("err", "Couldn't load languages and voices: " + (e.message || e));
+    $("scenarioHint").textContent = "Voice catalog is still loading; using the configured voice.";
   }
 }
 $("language").onchange = () => { pref("fl-language", $("language").value); fillVoices(pref("fl-voice-" + $("language").value)); };
@@ -263,7 +324,7 @@ async function connect() {
     addMsg("err", "This browser blocks the microphone/WebRTC on this address. Open the page as http://localhost:<port> (e.g. through an SSH tunnel) or over HTTPS.");
     return;
   }
-  $("connect").disabled = true; $("language").disabled = $("voice").disabled = true;
+  $("connect").disabled = true; $("language").disabled = $("voice").disabled = $("scenario").disabled = true;
   setStatus("Connecting…", "busy");
   latencies = []; errors = 0; $("errCount").textContent = "0";
   stopBotTyping(); liveBot = null; botText = ""; botShown = 0; botSpeaking = false;
@@ -301,7 +362,8 @@ async function connect() {
     });
     const r = await fetch("/api/offer", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sdp: pc.localDescription.sdp, type: pc.localDescription.type,
-                             request_data: { session, language: $("language").value, voice_id: $("voice").value } }) });
+                             request_data: { session, language: $("language").value, voice_id: $("voice").value,
+                                             scenario: $("scenario").value } }) });
     const answer = await r.json();
     if (!r.ok || !answer.sdp) throw new Error(answer.error || ("offer rejected (" + r.status + ")"));
     await pc.setRemoteDescription({ sdp: answer.sdp, type: answer.type });
@@ -323,6 +385,7 @@ function disconnect() {
   $("micFill").style.width = $("botFill").style.width = "0";
   $("connect").disabled = false; $("disconnect").disabled = true;
   $("language").disabled = !catalog.length; $("voice").disabled = !$("voice").options.length;
+  $("scenario").disabled = !$("scenario").options.length;
   if ($("statusText").textContent.startsWith("Connect")) setStatus("Not connected", "");
 }
 

@@ -43,6 +43,7 @@ from pipecat.transports.smallwebrtc.request_handler import (  # noqa: E402
     SmallWebRTCRequest,
     SmallWebRTCRequestHandler,
 )
+from scenarios import SCENARIOS  # noqa: E402
 
 from pipecat_fonadalabs import FonadaLabsCatalog, fetch_catalog  # noqa: E402
 
@@ -154,6 +155,10 @@ def build_app(cfg: AgentConfig, host: str) -> FastAPI:
             "default_language": cfg.default_language,
             "default_voice_id": cfg.default_voice_id,
             "log_file": str(LOG_FILE),
+            "scenarios": [
+                {"id": key, "name": item.name, "description": item.description}
+                for key, item in SCENARIOS.items()
+            ],
         }
 
     @app.get("/api/catalog")
@@ -182,9 +187,26 @@ def build_app(cfg: AgentConfig, host: str) -> FastAPI:
         data = body.get("request_data") or {}
         session = str(data.get("session") or uuid.uuid4())
         try:
-            language, language_name, voice_id = choose_voice(
-                await catalog.get(), cfg, data.get("language"), data.get("voice_id")
-            )
+            scenario_id = data.get("scenario", "assistant")
+            if scenario_id not in SCENARIOS:
+                raise ValueError("Unknown demo scenario")
+            requested_language = data.get("language") or cfg.default_language
+            requested_voice = data.get("voice_id") or cfg.default_voice_id
+            # Use configured defaults immediately. Catalog validation remains available
+            # for picker selections, while a cold catalog request cannot delay startup.
+            if requested_voice and requested_language == cfg.default_language:
+                language, language_name, voice_id = (
+                    requested_language,
+                    requested_language,
+                    requested_voice,
+                )
+            else:
+                language, language_name, voice_id = choose_voice(
+                    await asyncio.wait_for(catalog.get(), timeout=5),
+                    cfg,
+                    requested_language,
+                    requested_voice,
+                )
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, 400)
 
@@ -196,6 +218,7 @@ def build_app(cfg: AgentConfig, host: str) -> FastAPI:
                 language=language,
                 language_name=language_name,
                 voice_id=voice_id,
+                scenario_id=scenario_id,
                 emit=hub.emitter(session),
             )
 

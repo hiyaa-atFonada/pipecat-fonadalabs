@@ -31,6 +31,8 @@ Changelog = "https://github.com/hiyaa-atFonada/pipecat-fonadalabs/blob/main/CHAN
 examples = [
     "pipecat-ai[google,openai,silero,webrtc,runner,rnnoise]>=1.17.0,<2",
     "python-dotenv>=1.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
 ]
 
 [dependency-groups]
