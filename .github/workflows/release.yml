@@ -1,0 +1,60 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Match release tag to package version
+        run: >-
+          python -c 'import os, tomllib;
+          version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"];
+          assert os.environ["GITHUB_REF_NAME"] == f"v{version}",
+          f"release tag must be v{version}"'
+
+      - name: Install and check package
+        run: |
+          uv sync --group dev
+          uv run python -m pytest -q
+          uv run ruff check
+          uv run ruff format --check
+
+      - name: Build distributions
+        run: uv build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pipecat-fonadalabs
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+
+      - name: Publish distributions
+        uses: pypa/gh-action-pypi-publish@release/v1
