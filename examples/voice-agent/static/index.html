@@ -78,6 +78,30 @@
     .side-column,.pickers { grid-template-columns:1fr; } .panel-body { padding:16px; }
     .panel-head { padding:17px 16px 0; } #transcript { padding:16px; height:420px; }
     .msg { max-width:94%; } }
+  :root { color-scheme:light; --bg:#ffffff; --panel:#ffffff; --panel2:#f7f9fc; --line:#dce3ec;
+          --text:#172033; --muted:#64748b; --cyan:#087f8c; --violet:#7952b3; --orange:#d97732;
+          --user:#2563a8; --bot:#934f7b; --ok:#15803d; --err:#b42332; }
+  body { background:#fff; }
+  .logo-shell { border-color:#dce3ec; background:#fff; box-shadow:0 8px 26px #17203312; }
+  .status { background:#f8fafc; }
+  .dot { box-shadow:0 0 0 4px #1720330a; }
+  .dot.on { box-shadow:0 0 0 4px #15803d18; }
+  .panel { background:#fff; box-shadow:0 12px 34px #1720330c; }
+  .chip { border-color:#d5dde8; background:#f8fafc; }
+  .pickers label { color:#344054; }
+  select { border-color:#cbd5e1; background:#fff; color:#172033; }
+  #scenarioHint { color:#64748b; }
+  button.stop { color:#344054; background:#f1f5f9; border-color:#cbd5e1; }
+  .meter strong { color:#344054; }
+  .bar { background:#eef2f7; border-color:#d6deea; }
+  #transcript { scrollbar-color:#b7c2d0 transparent; }
+  .msg.user { color:#163b63; background:#eaf3ff; border-color:#bdd8f5; }
+  .msg.bot { color:#51283f; background:#f8edf5; border-color:#e8c9dd; }
+  .msg .who { color:inherit; }
+  .msg.sys { color:#475467; background:#f8fafc; border-color:#cbd5e1; }
+  .msg.err { color:#912018; background:#fef3f2; border-color:#fecdca; }
+  .stat { border-color:#e4e7ec; }
+  .speaking { color:var(--cyan) !important; }
 </style>
 </head>
 <body>
@@ -144,7 +168,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let pc = null, events = null, micStream = null, session = null, audioCtx = null, rafId = null;
+let pc = null, events = null, micStream = null, botTrack = null, session = null, audioCtx = null, rafId = null;
 let latencies = [], errors = 0;
 let liveBot = null, botText = "", botShown = 0, botSpeaking = false, botTimer = null;
 let finalBotText = null, botInterrupted = false, botFinalized = false;
@@ -251,12 +275,14 @@ function onEvent(e) {
       else if (e.role !== "user") addMsg("bot", e.text, "Agent");
       break;
     case "user_interim":
-      // Kapture v3 returns only final transcripts. Other STT services may emit interim text.
+      // Kapture 3.1 returns only final transcripts. Other STT services may emit interim text.
       break;
     case "bot_start":
-      if (botText && !botFinalized) break;
+      if (botText && !botFinalized && !botInterrupted) break;
       stopBotTyping(); liveBot = null; botText = ""; botShown = 0; botSpeaking = false;
-      finalBotText = null; botInterrupted = false; botFinalized = false; break;
+      finalBotText = null; botInterrupted = false; botFinalized = false;
+      if (botTrack) botTrack.enabled = true;
+      break;
     case "bot_delta":
       botText += e.text;
       break;
@@ -269,6 +295,11 @@ function onEvent(e) {
       break;
     case "state":
       $(e.who === "user" ? "youLabel" : "botLabel").classList.toggle("speaking", e.speaking);
+      if (e.who === "user" && e.speaking) {
+        // Mute already-buffered WebRTC audio immediately while Pipecat cancels
+        // the interrupted LLM/TTS work and transcribes the new user turn.
+        if (botTrack) botTrack.enabled = false;
+      }
       if (e.who === "user" && e.speaking && botSpeaking) {
         // Barge-in: do not reveal text from the answer the user just interrupted.
         stopBotTyping(); botSpeaking = false; botInterrupted = true;
@@ -342,6 +373,7 @@ async function connect() {
     const meters = [meter(micStream, "micFill")];
     pc.ontrack = (ev) => {
       if (ev.track.kind !== "audio") return;
+      botTrack = ev.track;
       const s = new MediaStream([ev.track]);
       $("botAudio").srcObject = s;
       meters.push(meter(s, "botFill"));
@@ -379,6 +411,7 @@ async function connect() {
 function disconnect() {
   if (rafId) cancelAnimationFrame(rafId); rafId = null;
   if (pc) { pc.close(); pc = null; }
+  botTrack = null;
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   // Keep the event stream open briefly so the final "ended" event and late errors still arrive.
   const ev = events; events = null; if (ev) setTimeout(() => ev.close(), 3000);

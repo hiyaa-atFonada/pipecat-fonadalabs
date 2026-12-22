@@ -149,7 +149,7 @@ def build_app(cfg: AgentConfig, host: str) -> FastAPI:
     @app.get("/api/info")
     async def info():
         return {
-            "stt": "FonadaLabs Kapture v3",
+            "stt": "FonadaLabs Kapture 3.1",
             "llm": cfg.llm_label,
             "tts": "FonadaLabs Klone v3 Flash",
             "default_language": cfg.default_language,

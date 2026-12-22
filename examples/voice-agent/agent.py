@@ -142,7 +142,7 @@ def make_noise_filter(enabled: bool):
 def make_turn_strategies() -> UserTurnStrategies:
     """Interrupt on speech onset and answer once the new utterance is transcribed."""
     return UserTurnStrategies(
-        start=[VADUserTurnStartStrategy()],
+        start=[VADUserTurnStartStrategy(enable_interruptions=True)],
         stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.2)],
     )
 

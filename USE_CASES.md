@@ -1,7 +1,7 @@
 # Pipecat × FonadaLabs use cases
 
 The primary example in this repository is the **full voice agent**. It combines a
-Pipecat transport, VAD, FonadaLabs Kapture v3 STT, an LLM, and FonadaLabs Klone v3
+Pipecat transport, VAD, FonadaLabs Kapture 3.1 STT, an LLM, and FonadaLabs Klone v3
 Flash TTS. Start there when evaluating the integration from a user's point of view:
 
 ```bash
@@ -82,7 +82,7 @@ whole response is generated.
 | Capability | Status |
 | --- | --- |
 | Pipecat voice-agent pipeline | Supported |
-| FonadaLabs Kapture v3 STT | Supported, VAD-segmented HTTP transcription |
+| FonadaLabs Kapture 3.1 STT | Supported, VAD-segmented HTTP transcription |
 | FonadaLabs Klone v3 Flash TTS | Supported, streamed audio |
 | Interim/token-by-token ASR | Not provided by the current FonadaLabs STT endpoint |
 | Browser microphone demo | Supported by `examples/voice-agent` |

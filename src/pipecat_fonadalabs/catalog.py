@@ -29,7 +29,7 @@ class FonadaLabsCatalog:
     """What FonadaLabs can transcribe and speak.
 
     Parameters:
-        stt_languages: Language code → display name for Kapture v3 STT.
+        stt_languages: Language code → display name for Kapture 3.1 STT.
         tts_voices: Language code → voices for Klone v3 Flash TTS.
     """
 

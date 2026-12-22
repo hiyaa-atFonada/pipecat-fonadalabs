@@ -1,6 +1,6 @@
 """FonadaLabs speech services for Pipecat.
 
-- :class:`FonadaLabsSTTService` — Kapture v3 speech-to-text.
+- :class:`FonadaLabsSTTService` — Kapture 3.1 speech-to-text.
 - :class:`FonadaLabsTTSService` — Klone v3 Flash streaming text-to-speech.
 - :func:`fetch_catalog` — the languages and voices you can use.
 """

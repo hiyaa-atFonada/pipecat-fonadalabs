@@ -1,4 +1,4 @@
-"""FonadaLabs Kapture v3 speech-to-text service."""
+"""FonadaLabs Kapture 3.1 speech-to-text service."""
 
 import asyncio
 import json
@@ -6,7 +6,6 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 
 import aiohttp
-from loguru import logger
 from pipecat.frames.frames import ErrorFrame, Frame, TranscriptionFrame
 from pipecat.services.settings import STTSettings
 from pipecat.services.stt_service import SegmentedSTTService
@@ -18,7 +17,6 @@ from ._common import (
     API_BASE_URL,
     RETRYABLE_STATUSES,
     SessionOwner,
-    error_reason,
     is_credits_exhausted,
     language_code,
     resolve_api_key,
@@ -26,7 +24,7 @@ from ._common import (
     sleep_before_retry,
 )
 
-STT_MODEL = "kapture-v3"
+STT_MODEL = "kapture_v3_1"
 
 
 @dataclass
@@ -34,18 +32,27 @@ class FonadaLabsSTTSettings(STTSettings):
     """Runtime settings for :class:`FonadaLabsSTTService`.
 
     Parameters:
-        model: Always ``"kapture-v3"``.
+        model: Always ``"kapture_v3_1"``.
         language: Spoken language; only the base code is sent (``"hi-IN"`` → ``"hi"``).
+        mode: ``"native"`` or ``"codemix"``. Code-mix supports auto, hi, ta and te.
+        hotwords: Optional names and terms to favor in the transcript.
+        hotword_boost: Optional boost from 0 to 20, only with hotwords.
+        fallback_language: Language used for uncertain auto-detection.
     """
+
+    mode: str = "native"
+    hotwords: list[str] | str | None = None
+    hotword_boost: float | None = None
+    fallback_language: Language | str | None = None
 
 
 class FonadaLabsSTTService(SegmentedSTTService):
-    """Transcribe speech with FonadaLabs Kapture v3.
+    """Transcribe speech with FonadaLabs Kapture 3.1.
 
     Each VAD-delimited utterance is uploaded as a WAV file to
-    ``POST /v3/asr/transcribe`` and its transcript is pushed as a
-    :class:`~pipecat.frames.frames.TranscriptionFrame`. Segments the API reports
-    as silent (``502 empty_transcript``) produce no frame. Rate limits and
+    ``POST /v1/speech-to-text`` and its transcript is pushed as a
+    :class:`~pipecat.frames.frames.TranscriptionFrame`. Empty successful
+    transcripts produce no frame. Rate limits and
     transient upstream errors are retried; other failures push a non-fatal
     :class:`~pipecat.frames.frames.ErrorFrame`.
 
@@ -64,6 +71,10 @@ class FonadaLabsSTTService(SegmentedSTTService):
         *,
         api_key: str | None = None,
         language: Language | str = Language.EN,
+        mode: str = "native",
+        hotwords: list[str] | str | None = None,
+        hotword_boost: float | None = None,
+        fallback_language: Language | str | None = None,
         base_url: str = API_BASE_URL,
         aiohttp_session: aiohttp.ClientSession | None = None,
         request_timeout: float = 30.0,
@@ -76,6 +87,10 @@ class FonadaLabsSTTService(SegmentedSTTService):
         Args:
             api_key: FonadaLabs API key. Defaults to ``FONADALABS_API_KEY``.
             language: Default spoken language; given ``settings`` fields override it.
+            mode: Transcription mode, ``"native"`` or ``"codemix"``.
+            hotwords: Terms to favor in the transcript.
+            hotword_boost: Boost strength (0–20), only with hotwords.
+            fallback_language: Language for uncertain auto-detection.
             base_url: API base URL.
             aiohttp_session: Session to reuse; one is created (and closed) otherwise.
             request_timeout: Total seconds allowed for each request.
@@ -83,12 +98,19 @@ class FonadaLabsSTTService(SegmentedSTTService):
             settings: Optional settings delta, merged over constructor defaults.
             **kwargs: Passed to :class:`~pipecat.services.stt_service.SegmentedSTTService`.
         """
-        defaults = self.Settings(model=STT_MODEL, language=language)
+        defaults = self.Settings(
+            model=STT_MODEL,
+            language=language,
+            mode=mode,
+            hotwords=hotwords,
+            hotword_boost=hotword_boost,
+            fallback_language=fallback_language,
+        )
         if settings is not None:
             defaults.apply_update(settings)
         super().__init__(settings=defaults, **kwargs)
         self._api_key = resolve_api_key(api_key)
-        self._url = f"{base_url.rstrip('/')}/v3/asr/transcribe"
+        self._url = f"{base_url.rstrip('/')}/v1/speech-to-text"
         self._max_retries = max(0, max_retries)
         self._http = SessionOwner(aiohttp_session, request_timeout)
 
@@ -109,7 +131,17 @@ class FonadaLabsSTTService(SegmentedSTTService):
         # aiohttp FormData can be sent only once, so it is built per attempt.
         form = aiohttp.FormData()
         form.add_field("file", audio, filename="utterance.wav", content_type="audio/wav")
-        form.add_field("language_id", language)
+        form.add_field("model", STT_MODEL)
+        form.add_field("language", language)
+        form.add_field("mode", self._settings.mode)
+        if self._settings.hotwords:
+            hotwords = self._settings.hotwords
+            value = json.dumps(hotwords) if isinstance(hotwords, list) else hotwords
+            form.add_field("hotwords", value)
+            if self._settings.hotword_boost is not None:
+                form.add_field("hotword_boost", str(self._settings.hotword_boost))
+        if self._settings.fallback_language is not None:
+            form.add_field("fallback_language", language_code(self._settings.fallback_language))
         session = await self._http.get()
         async with session.post(
             self._url, data=form, headers={"Authorization": f"Bearer {self._api_key}"}
@@ -152,9 +184,6 @@ class FonadaLabsSTTService(SegmentedSTTService):
                     if frame is not None:
                         yield frame
                     return
-                if status == 502 and error_reason(body) == "empty_transcript":
-                    logger.debug(f"{self}: segment contained no speech")
-                    return
                 if status in RETRYABLE_STATUSES and not last_attempt:
                     if not is_credits_exhausted(status, body):
                         await sleep_before_retry(
@@ -182,6 +211,6 @@ class FonadaLabsSTTService(SegmentedSTTService):
             text,
             self._user_id,
             time_now_iso8601(),
-            self._settings.language,
+            payload.get("language") or self._settings.language,
             result=payload,
         )

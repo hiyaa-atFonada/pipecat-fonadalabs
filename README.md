@@ -2,7 +2,7 @@
 
 [FonadaLabs](https://fonada.ai) speech services for [Pipecat](https://github.com/pipecat-ai/pipecat):
 
-- **`FonadaLabsSTTService`**: Kapture v3 speech-to-text for English and Indian languages.
+- **`FonadaLabsSTTService`**: Kapture 3.1 speech-to-text for English and Indian languages, with automatic language detection and code-mix mode.
 - **`FonadaLabsTTSService`**: Klone v3 Flash text-to-speech, streamed as it is generated, with catalog voices.
 - **`fetch_catalog()`**: the languages and voices you can use (public, no key needed).
 
@@ -64,6 +64,15 @@ pipeline = Pipeline(
 reports that the user stopped speaking. Give the user aggregator a VAD analyzer, as in the
 examples.
 
+Kapture 3.1 uses `POST /v1/speech-to-text` with a completed WAV segment,
+`model=kapture_v3_1`, `language`, and `mode`. Set `language="auto"` to detect the
+language, optionally with `fallback_language="hi"`. Set `mode="codemix"` to keep
+English words in Latin script when using Hindi, Tamil, Telugu, or auto-detection.
+You can also pass `hotwords=["Your Brand"]` and `hotword_boost=3` to favor terms
+spoken in the audio. The full response, including detection confidence and
+per-chunk metadata, is available as `TranscriptionFrame.result`. Transcription
+is final-only; the HTTP endpoint does not stream partial words.
+
 ### Choosing a language and voice
 
 ```python
@@ -102,7 +111,7 @@ You can change settings at runtime with Pipecat's `TTSUpdateSettingsFrame` / `ST
 - Failures push a non-fatal `ErrorFrame`, so your app can react (for example by speaking an apology).
 - Rate limits and transient upstream errors are retried with backoff, honouring `Retry-After`.
   A 429 for used-up credits (`credits_exhausted`) is reported at once.
-- STT treats `502 empty_transcript` (silence or noise) as "no speech" and pushes nothing.
+- STT pushes no frame when a successful response has an empty transcript.
 - TTS retries only before any audio has been played, so a reply is never heard twice.
 - The streaming TTS request uses multipart fields, including `model=klone_v3_flash`.
 
@@ -125,7 +134,7 @@ production deployment patterns.
 
 **Foundational example:** an ASR-only microphone pipeline on Pipecat's development runner. Set
 `FONADALABS_API_KEY`, connect at the URL below, and speak. Final transcripts and service errors
-appear in the terminal. Microphone audio flows continuously into Pipecat, but FonadaLabs Kapture v3
+appear in the terminal. Microphone audio flows continuously into Pipecat, but FonadaLabs Kapture 3.1
 transcribes each completed VAD segment by HTTP upload. It does not provide interim transcripts;
 the example shows where `InterimTranscriptionFrame` would be handled if a streaming STT service
 were substituted.
